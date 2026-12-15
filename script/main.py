@@ -7,10 +7,21 @@ def help():
 
 
 def init_project():
-    print('enter the folder name')
-    name_folder = str(input())
-    Path(name_folder).mkdir(exist_ok=True)
-    print('folder created')
+    new_project = Path('.proj')
+    if new_project.exists():
+        print('the folder already exists')
+    else:
+        new_project.mkdir(exist_ok=True)
+        full_path = new_project.resolve()
+        creation_of_service_files(full_path)
+        print('folder created')
+
+
+def creation_of_service_files(full_path):
+    indx_full_path = full_path / 'indx.txt'
+    hash_full_path = full_path / 'hash.txt'
+    indx_full_path.touch()
+    hash_full_path.touch()
 
 
 commands = {
