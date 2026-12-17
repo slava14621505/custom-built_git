@@ -1,6 +1,7 @@
 import json
 import hashlib
 from pathlib import Path
+from colorama import Fore, Style
 
 
 class Proj:
@@ -14,21 +15,21 @@ class Proj:
         if user_input in commands:
             commands[user_input][0]()
         else:
-            print('command is not valid')
+            print(Fore.RED + 'command is not valid' + Style.RESET_ALL)
 
     def help(self):
         for key, value in commands.items():
-            print(key, value[1])
+            print(Fore.GREEN + key, Fore.CYAN + value[1] + Style.RESET_ALL)
 
     def init_project(self):
         new_project = Path('.proj')
         if new_project.exists():
-            print('the folder already exists')
+            print(Fore.RED + 'the folder already exists' + Style.RESET_ALL)
         else:
             new_project.mkdir(exist_ok=True)
             full_path = new_project.resolve()
             self.creation_of_service_files(full_path)
-            print('folder created')
+            print(Fore.CYAN + 'folder created' + Style.RESET_ALL)
 
     def creation_of_service_files(self, full_path):
         self.indx_full_path = full_path / 'indx.txt'
@@ -61,17 +62,18 @@ class Proj:
     def status(self):
         self.bypassing_the_system()
         if self.changes_true:
-            print(f'there are changes in the file: {self.new_file}. execute command "commit"')
+            print_new_file = Fore.RED + str(self.new_file) + Fore.CYAN
+            print(Fore.CYAN + f'there are changes in the file: {print_new_file}. execute command', Fore.GREEN + '"commit"' + Style.RESET_ALL)
         else:
-            print('no changes')
+            print(Fore.CYAN + 'no changes' + Style.RESET_ALL)
 
     def commit(self):
         if self.changes_true:
             self.update_index(self.new_file, self.indx_full_path)
-            print('commit saved')
+            print(Fore.CYAN + 'commit saved' + Style.RESET_ALL)
             self.changes_true = False
         else:
-            print('no changes')
+            print(Fore.CYAN + 'no changes' + Style.RESET_ALL)
 
     def hash_calculation(self, file_path):
         sha1 = hashlib.sha1()
@@ -99,7 +101,7 @@ commands = {
     'commit': (obj_proj.commit, '-- record changes')
 }
 
-print('to create a project, enter "init project"; to view the list of commands, enter "help"')
+print(Fore.CYAN + 'to create a project, enter', Fore.LIGHTGREEN_EX + '"init project"', Fore.CYAN +'; to view the list of commands, enter', Fore.LIGHTGREEN_EX + '"help"' + Style.RESET_ALL)
 
 while True:
     user_input = str(input())
