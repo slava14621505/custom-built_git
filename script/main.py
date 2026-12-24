@@ -8,13 +8,18 @@ from datetime import datetime
 
 class Proj:
     def __init__(self):
+        self.new_project = Path('.proj')
+        self.full_path = self.new_project.resolve()
+        self.branch = 'main'
+        self.branch_full_path = None
         self.author = None
         self.email = None
         self.indx_full_path = None
         self.commit_full_path = None
+        self.history_full_path = None
         self.folder_version_full_path = None
-        self.new_file = None
-        self.changes_true = False
+        self.new_file = []
+        self.head = None
 
     def check_user_input(self, user_input):
         if user_input in commands:
@@ -31,21 +36,26 @@ class Proj:
         self.author = str(input())
         print(Fore.CYAN + 'enter your email' + Style.RESET_ALL)
         self.email = str(input())
-        new_project = Path('.proj')
-        if new_project.exists():
+        if self.new_project.exists():
             print(Fore.RED + 'the folder already exists' + Style.RESET_ALL)
         else:
-            new_project.mkdir(exist_ok=True)
-            full_path = new_project.resolve()
-            self.creation_of_service_files(full_path)
+            self.new_project.mkdir(exist_ok=True)
+            self.init_branch()
             print(Fore.CYAN + 'folder created' + Style.RESET_ALL)
 
-    def creation_of_service_files(self, full_path):
-        self.indx_full_path = full_path / 'indx.txt'
-        self.commit_full_path = full_path / 'commit.txt'
+    def init_branch(self):
+        self.branch_full_path = self.full_path / self.branch
+        self.branch_full_path.mkdir(exist_ok=True)
+        self.creation_of_service_files()
+
+    def creation_of_service_files(self):
+        self.indx_full_path = self.branch_full_path / 'indx.txt'
+        self.commit_full_path = self.branch_full_path / 'commit.txt'
+        self.history_full_path = self.branch_full_path / 'history.txt'
         self.indx_full_path.touch()
         self.commit_full_path.touch()
-        self.folder_version_full_path = full_path / 'version'
+        self.history_full_path.touch()
+        self.folder_version_full_path = self.branch_full_path / 'version'
         self.folder_version_full_path.mkdir(exist_ok=True)
 
     def check_hash(self, path):
@@ -67,25 +77,32 @@ class Proj:
                 continue
             if path.is_file():
                 if self.check_hash(path):
-                    self.new_file = path
-                    self.changes_true = True
+                    self.new_file.append(path)
 
     def status(self):
         self.bypassing_the_system()
-        if self.changes_true:
-            print_new_file = Fore.RED + str(self.new_file) + Fore.CYAN
-            print(Fore.CYAN + f'there are changes in the file: {print_new_file}. execute command', Fore.GREEN + '"commit"' + Style.RESET_ALL)
+        if self.new_file:
+            print(Fore.CYAN + f'there are changes in the file:')
+            for i in self.new_file:
+                print_i = str(i)
+                print(Fore.RED + f'{print_i}' + Fore.CYAN)
+            print('execute command', Fore.GREEN + '"commit"' + Style.RESET_ALL)
         else:
             print(Fore.CYAN + 'no changes' + Style.RESET_ALL)
 
     def commit(self):
-        if self.changes_true:
-            sha1 = self.hash_calculation(self.new_file)
-            self.update_index(sha1)
-            self.update_commit(sha1)
-            self.version_saving(sha1)
+        if self.new_file:
+            for i in self.new_file:
+                sha1 = self.hash_calculation(i)
+                self.update_index(sha1, i)
+                self.version_saving(sha1, i)
+            print(Fore.CYAN + 'enter a comment for the commit' + Style.RESET_ALL)
+            user_commit = str(input())
+            sha1 = self.branch_hash_calculation(user_commit)
+            self.update_commit(sha1, user_commit)
+            self.update_history(sha1)
             print(Fore.CYAN + 'commit saved' + Style.RESET_ALL)
-            self.changes_true = False
+            self.new_file = []
         else:
             print(Fore.CYAN + 'no changes' + Style.RESET_ALL)
 
@@ -96,41 +113,118 @@ class Proj:
                 sha1.update(chunk)
         return sha1.hexdigest()
 
-    def update_index(self, sha1):
+    def branch_hash_calculation(self, user_commit):
+        with open(self.indx_full_path, 'r', encoding='utf-8') as file:
+            try:
+                index_data = json.load(file)
+            except json.JSONDecodeError:
+                index_data = {}
+        index_str = json.dumps(index_data, sort_keys=True)
+        raw_commit_data = f"{index_str}{datetime.now()}{user_commit}"
+        sha1 = hashlib.sha1(raw_commit_data.encode('utf-8')).hexdigest()
+        return sha1
+
+    def update_index(self, sha1, new_file):
         with open(self.indx_full_path, 'r', encoding='utf-8') as file:
             try:
                 data = json.load(file)
             except:
                 data = {}
-        data = {str(self.new_file): sha1}
+        data[str(new_file)] = sha1
         with open(self.indx_full_path, 'w', encoding='utf-8') as file:
             json.dump(data, file)
 
-    def update_commit(self, sha1):
-        print(Fore.CYAN + 'enter a comment for the commit' + Style.RESET_ALL)
-        user_commit = str(input())
-        with open(self.commit_full_path, 'a', encoding='utf-8') as file:
-            file.write(f'{Fore.CYAN}commit: {Fore.GREEN}{sha1}\n'
-                       f'{Fore.CYAN}author name: {Fore.GREEN}{self.author}{Fore.CYAN}, email: {Fore.GREEN}{self.email}\n'
-                       f'{Fore.CYAN}date: {Fore.GREEN}{str(datetime.now())}\n'
-                       f'{Fore.CYAN}comment: {Fore.YELLOW}{user_commit}\n\n\n' + Style.RESET_ALL)
+    def update_commit(self, sha1, user_commit):
+        with open(self.commit_full_path, 'r', encoding='utf-8') as file:
+            try:
+                data = json.load(file)
+            except:
+                data = {}
+        data[sha1] = (f'{Fore.CYAN}commit: {Fore.GREEN}{sha1}\n'
+               f'{Fore.CYAN}author name: {Fore.GREEN}{self.author}{Fore.CYAN}, email: {Fore.GREEN}{self.email}\n'
+               f'{Fore.CYAN}date: {Fore.GREEN}{str(datetime.now())}\n'
+               f'{Fore.CYAN}comment: {Fore.YELLOW}{user_commit}\n\n\n' + Style.RESET_ALL
+                      )
+        with open(self.commit_full_path, 'w', encoding='utf-8') as file:
+            json.dump(data, file)
 
-    def version_saving(self, sha1):
+    def update_history(self, sha1):
+        with open(self.history_full_path, 'r', encoding='utf-8') as file:
+            try:
+                data = json.load(file)
+            except:
+                data = {}
+        with open(self.indx_full_path, 'r', encoding='utf-8') as file:
+            try:
+                snapshot_data = json.load(file)
+            except json.JSONDecodeError:
+                snapshot_data = {}
+        data[sha1] = {'parent': self.head, 'snapshot': snapshot_data}
+        with open(self.history_full_path, 'w', encoding='utf-8') as file:
+            json.dump(data, file)
+        self.head = sha1
+
+    def version_saving(self, sha1, new_file):
         copy_file = self.folder_version_full_path / sha1
-        shutil.copy(self.new_file, copy_file)
+        shutil.copy(new_file, copy_file)
 
     def log(self):
         with open(self.commit_full_path, 'r', encoding='utf-8') as file:
-            print(file.read())
+            data = json.load(file)
+            for key, value in data.items():
+                print(value)
+
+    def going_back(self):
+        with open(self.history_full_path, 'r', encoding='utf-8') as file:
+            data = json.load(file)
+        pointer_going_back = data[self.head]['parent']
+        current_snapshot = data[self.head]['snapshot']
+        target_snapshot = data[pointer_going_back]['snapshot']
+        for file_path in current_snapshot:
+            if file_path not in target_snapshot:
+                Path(file_path).unlink(missing_ok=True)
+        for file_path, file_sha1 in target_snapshot.items():
+            version_file = self.folder_version_full_path / file_sha1
+            target_path = Path(file_path)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(version_file, target_path)
+        with open(self.indx_full_path, 'w', encoding='utf-8') as file:
+            json.dump(target_snapshot, file)
+        del data[self.head]
+        with open(self.commit_full_path, 'r', encoding='utf-8') as file:
+            commits_data = json.load(file)
+        commits_data.pop(self.head, None)
+        with open(self.commit_full_path, 'w', encoding='utf-8') as file:
+            json.dump(commits_data, file)
+        self.head = pointer_going_back
+        with open(self.history_full_path, 'w', encoding='utf-8') as file:
+            json.dump(data, file)
+        self.deleting_files()
+        print(Fore.CYAN + 'the project has been reverted to a previous commit' + Style.RESET_ALL)
+
+    def deleting_files(self):
+        with open(self.history_full_path, 'r', encoding='utf-8') as file:
+            data = json.load(file)
+        sha1_set = set()
+        for i in data:
+            for x in data[i]['snapshot'].values():
+                sha1_set.add(x)
+        files = [p for p in self.folder_version_full_path.iterdir()]
+        file_names = [p.name for p in files]
+        for i in file_names:
+            if i not in sha1_set:
+                file_path = Path(self.folder_version_full_path / i)
+                file_path.unlink(missing_ok=True)
 
 
 obj_proj = Proj()
 commands = {
     'help': (obj_proj.help, '-- list of commands'),
     'init project': (obj_proj.init_project, '-- creating a new project'),
-    'status': (obj_proj.status, '-- check file status'),
+    'status': (obj_proj.status, '-- check project status'),
     'commit': (obj_proj.commit, '-- record changes'),
-    'log': (obj_proj.log, '-- viewing commit history')
+    'log': (obj_proj.log, '-- viewing commit history'),
+    'going back': (obj_proj.going_back, '-- restores the previous version of the project; the current version will be deleted')
 }
 
 print(Fore.CYAN + 'to create a project, enter', Fore.GREEN + '"init project"', Fore.CYAN +'; to view the list of commands, enter', Fore.GREEN + '"help"' + Style.RESET_ALL)
