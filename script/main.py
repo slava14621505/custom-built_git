@@ -10,16 +10,28 @@ class Proj:
     def __init__(self):
         self.new_project = Path('.proj')
         self.full_path = self.new_project.resolve()
+        self.indx_full_path = self.full_path / 'indx.txt'
+        self.commit_full_path = self.full_path / 'commit.txt'
+        self.history_full_path = self.full_path / 'history.txt'
+        self.branches_full_path = self.full_path / 'branches.txt'
+        self.head_file_path = self.full_path / 'HEAD.txt'
+        self.folder_version_full_path = self.full_path / 'version'
         self.name_branch = 'main'
         self.author = None
         self.email = None
-        self.indx_full_path = None
-        self.commit_full_path = None
-        self.history_full_path = None
-        self.branches_full_path = None
-        self.folder_version_full_path = None
         self.new_file = []
         self.head = None
+        if self.new_project.exists():
+            if self.head_file_path.exists():
+                saved_branch = self.head_file_path.read_text(encoding='utf-8').strip()
+                if saved_branch:
+                    self.name_branch = saved_branch
+            if self.branches_full_path.exists():
+                try:
+                    branches = json.loads(self.branches_full_path.read_text(encoding='utf-8'))
+                    self.head = branches.get(self.name_branch)
+                except json.JSONDecodeError:
+                    pass
 
     def check_user_input(self, user_input):
         if user_input in commands:
@@ -44,15 +56,11 @@ class Proj:
             print(Fore.CYAN + 'folder created' + Style.RESET_ALL)
 
     def creation_of_service_files(self):
-        self.indx_full_path = self.full_path / 'indx.txt'
-        self.commit_full_path = self.full_path / 'commit.txt'
-        self.history_full_path = self.full_path / 'history.txt'
-        self.branches_full_path = self.full_path / 'branches.txt'
         self.indx_full_path.touch()
         self.commit_full_path.touch()
         self.history_full_path.touch()
         self.branches_full_path.touch()
-        self.folder_version_full_path = self.full_path / 'version'
+        self.head_file_path.write_text(self.name_branch, encoding='utf-8')
         self.folder_version_full_path.mkdir(exist_ok=True)
 
     def check_hash(self, path):
@@ -68,6 +76,7 @@ class Proj:
         return True
 
     def bypassing_the_system(self):
+        self.new_file = []
         root = Path('.')
         for path in root.rglob('*'):
             if '.proj' in path.parts:
@@ -138,11 +147,7 @@ class Proj:
                 data = json.load(file)
             except:
                 data = {}
-        data[sha1] = (f'{Fore.CYAN}commit: {Fore.GREEN}{sha1}\n'
-               f'{Fore.CYAN}author name: {Fore.GREEN}{self.author}{Fore.CYAN}, email: {Fore.GREEN}{self.email}\n'
-               f'{Fore.CYAN}date: {Fore.GREEN}{str(datetime.now())}\n'
-               f'{Fore.CYAN}comment: {Fore.YELLOW}{user_commit}\n\n\n' + Style.RESET_ALL
-                      )
+        data[sha1] = {'commit': sha1, 'author name': self.author, 'email': self.email, 'date': str(datetime.now()), 'comment': user_commit}
         with open(self.commit_full_path, 'w', encoding='utf-8') as file:
             json.dump(data, file)
 
@@ -166,10 +171,10 @@ class Proj:
         with open(self.branches_full_path, 'r', encoding='utf-8') as file:
             try:
                 data = json.load(file)
-            except:
+            except json.JSONDecodeError:
                 data = {}
         if sha1 is None:
-            data[self.name_branch] = data[old_name]
+            data[self.name_branch] = data.get(old_name)
         else:
             data[self.name_branch] = sha1
         with open(self.branches_full_path, 'w', encoding='utf-8') as file:
@@ -181,9 +186,24 @@ class Proj:
 
     def log(self):
         with open(self.commit_full_path, 'r', encoding='utf-8') as file:
-            data = json.load(file)
-            for key, value in data.items():
-                print(value)
+            data_commit = json.load(file)
+        with open(self.branches_full_path, 'r', encoding='utf-8') as file:
+            data_branch = json.load(file)
+        with open(self.history_full_path, 'r', encoding='utf-8') as file:
+            data_history = json.load(file)
+        point = data_branch[self.name_branch]
+        while True:
+            for key, value in data_history.items():
+                if key == point:
+                    print_commit = data_commit[key]
+                    print(f'{Fore.CYAN}branch: {Fore.GREEN}{self.name_branch}')
+                    print(f'{Fore.CYAN}commit: {Fore.GREEN}{print_commit["commit"]}\n'
+                          f'{Fore.CYAN}author name: {Fore.GREEN}{print_commit["author name"]}{Fore.CYAN}, email: {Fore.GREEN}{print_commit["email"]}\n'
+                          f'{Fore.CYAN}date: {Fore.GREEN}{print_commit["date"]}\n'
+                          f'{Fore.CYAN}comment: {Fore.YELLOW}{print_commit["comment"]}\n\n\n' + Style.RESET_ALL)
+                    point = value['parent']
+            if point is None:
+                break
 
     def restore_snapshot(self, target_sha1):
         if not target_sha1:
@@ -223,48 +243,93 @@ class Proj:
                 file_path.unlink(missing_ok=True)
 
     def branch(self):
+        with open(self.branches_full_path, 'r', encoding='utf-8') as file:
+            try:
+                data = json.load(file)
+            except json.JSONDecodeError:
+                data = {}
         print(Fore.CYAN + 'enter the name of the new branch' + Style.RESET_ALL)
+        while True:
+            new_name = str(input())
+            if not new_name:
+                print(Fore.RED + 'branch name cannot be empty!' + Style.RESET_ALL)
+            if new_name  in data:
+                print(Fore.RED + f'branch "{new_name}" already exists!' + Style.RESET_ALL)
+            else:
+                break
         old_name = self.name_branch
-        self.name_branch = str(input())
+        self.name_branch = new_name
         self.update_branch(old_name=old_name)
+        self.head_file_path.write_text(self.name_branch, encoding='utf-8')
         print(Fore.CYAN + 'branch created. current branch: ' + Fore.GREEN + f'{self.name_branch}' + Style.RESET_ALL)
 
     def switching(self):
         with open(self.branches_full_path, 'r', encoding='utf-8') as file:
-            data = json.load(file)
+            try:
+                data = json.load(file)
+            except json.JSONDecodeError:
+                data = {}
+
+        available = [b for b in data if b != self.name_branch]
+        if not available:
+            print(Fore.RED + 'no other branches to switch to' + Style.RESET_ALL)
+            return
+
         print(Fore.CYAN + 'specify which branch to switch to:' + Style.RESET_ALL)
-        for i in data:
-            if i != self.name_branch:
-                print(Fore.GREEN + i + Style.RESET_ALL)
+        for b in available:
+            print(Fore.GREEN + b + Style.RESET_ALL)
+
         while True:
             switching_name = str(input())
-            if switching_name not in data:
+            if switching_name not in available:
                 print(Fore.RED + 'the branch is specified incorrectly!' + Style.RESET_ALL)
             else:
                 self.name_branch = switching_name
+                self.head_file_path.write_text(self.name_branch, encoding='utf-8')
+                self.restore_snapshot(data[switching_name])
+                self.new_file = []
                 print(Fore.CYAN + 'current branch: ' + Fore.GREEN + f'{self.name_branch}' + Style.RESET_ALL)
                 break
 
     def going_back(self):
         with open(self.history_full_path, 'r', encoding='utf-8') as file:
-            data = json.load(file)
-        if not self.head or data[self.head]['parent'] is None:
+            try:
+                data = json.load(file)
+            except json.JSONDecodeError:
+                data = {}
+        if not self.head or self.head not in data or data[self.head]['parent'] is None:
             print(Fore.RED + 'nothing to revert to!' + Style.RESET_ALL)
             return
         old_head = self.head
         pointer_going_back = data[old_head]['parent']
         self.restore_snapshot(pointer_going_back)
-        del data[old_head]
-        with open(self.commit_full_path, 'r', encoding='utf-8') as file:
-            commits_data = json.load(file)
-        commits_data.pop(old_head, None)
-        with open(self.commit_full_path, 'w', encoding='utf-8') as file:
-            json.dump(commits_data, file)
-        with open(self.history_full_path, 'w', encoding='utf-8') as file:
-            json.dump(data, file)
         self.update_branch(self.head)
+        reachable_commits = self.get_reachable_commits(data)
+        if old_head not in reachable_commits:
+            del data[old_head]
+            with open(self.commit_full_path, 'r', encoding='utf-8') as file:
+                commits_data = json.load(file)
+            commits_data.pop(old_head, None)
+            with open(self.commit_full_path, 'w', encoding='utf-8') as file:
+                json.dump(commits_data, file)
+            with open(self.history_full_path, 'w', encoding='utf-8') as file:
+                json.dump(data, file)
         self.deleting_files()
+        self.new_file = []
         print(Fore.CYAN + 'the project has been reverted to a previous commit' + Style.RESET_ALL)
+
+    def get_reachable_commits(self, history_data):
+        with open(self.branches_full_path, 'r', encoding='utf-8') as file:
+            data = json.load(file)
+
+        reachable = set()
+        for commit_sha in data.values():
+            curr = commit_sha
+            while curr and curr in history_data and curr not in reachable:
+                reachable.add(curr)
+                curr = history_data[curr].get('parent')
+        return reachable
+
 
 
 obj_proj = Proj()
